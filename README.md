@@ -50,23 +50,20 @@ curl -fsSL ... | sudo bash -s -- --prune
 The model manifest. Each model has a Hugging Face source and one or more router profiles:
 
 ```toml
-[models.qwen3_8-27b]
-repo = "lmstudio-community/Qwen3.8-27B-GGUF"
-file = "Qwen3.8-27B-Q4_K_M.gguf"
+[models.qwen4-35b-unc]
+repo = "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"
+file = "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
+dir = "qwen4-35b-a3b-uncensored"
 
-[models.qwen3_8-27b.profiles.default]
-name = "qwen3.8:27b"
+[models.qwen4-35b-unc.profiles.default]
+name = "qwen4-35b-unc"
 ctx_size = 262144
 device = "none"
 gpu_layers = 0
-extra = { threads = 8, threads_batch = 12, reasoning_budget = 1024 }
-
-[models.qwen3_8-27b.profiles.gpu]
-name = "qwen3.8-gpu:27b"
-ctx_size = 262144
-gpu_layers = 999
-extra = { threads = 1, reasoning_budget = 1024, ubatch_size = 64 }
+extra = { no_repack = true, threads = 8, threads_batch = 12, reasoning_budget = 2048 }
 ```
+
+A model can have more than one profile, e.g. a second one with `gpu_layers = 999` and `extra = { threads = 1, ubatch_size = 64 }` to run the same file on the Mali beside a CPU model.
 
 `extra` keys are passed to llama-server as `models.ini` options (underscores become hyphens), so `reasoning_budget = 1024` becomes `--reasoning-budget 1024`.
 
@@ -130,7 +127,7 @@ Once running, use the OpenAI-compatible API:
 curl -s http://YOUR_IP:8000/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{
-    "model": "qwen3.8:27b",
+    "model": "qwen4-35b-unc",
     "messages": [{"role":"user","content":"Hello!"}]
   }' | jq .
 ```
@@ -141,23 +138,21 @@ List available models:
 curl -s http://YOUR_IP:8000/v1/models | jq '.data[].id'
 ```
 
-llama.cpp lists profile names with an upper-cased tag (`qwen3.8:27B`); the names as written in `models.toml` work too, via an alias.
+llama.cpp lists profile names with an upper-cased tag (`orcasaq-2-cyber:27B`); the names as written in `models.toml` work too, via an alias.
 
 The router loads models on demand and keeps up to `models_max` of them loaded (`[router]` in `models.toml`, 2 by default); requesting another unloads the least recently used one.
 
 ## Performance on the O6
 
-Measured through the router with llama.cpp f3363593f and Mali driver r53p0 (tokens/s; prompt measured on a ~1.2K-token prompt, generation at short context):
+Measured through the router with llama.cpp f3363593f (Qwen4: 0570c9701, standalone) and Mali driver r53p0 (tokens/s; prompt measured on a ~1.2K-token prompt, generation at short context):
 
 | Profile | Runs on | Prompt | Generation |
 |---|---|---|---|
-| `qwen3.8:27b`, `qwen3.8-uncensored:27b` | CPU | ~9.6 | ~2.2 |
-| `qwen3.8-gpu:27b`, `qwen3.8-uncensored-gpu:27b` | GPU | ~4.3 | ~2.4 |
+| `qwen4-35b-unc` | CPU | ~11.3 | ~6.9 |
 | `orcasaq-2-cyber:27b` | CPU | ~5.4 | ~2.4–2.5 |
 | `qwen3.8-flash-next-uncensored:125b` | CPU | ~11 | ~4.7–5.9 |
-| `glm-5.3-flash-uncensored:320b` | CPU | ~2.7 | ~1.1 |
 
-Prompt processing dominates: a 4K-token prompt takes ~7 minutes on the 27B models. The router's prompt cache (`cache_ram`) makes follow-up turns cheap: only new tokens are processed, even when the client drops the model's reasoning from the history. A 23-token follow-up takes ~4 s on the CPU but ~20 s on the GPU, where ggml-vulkan runs batches of 9–32 tokens on its 32-wide matmul tile, which is slow on the Mali. Models serve one request at a time (`parallel = 1` in `[defaults]`) and queue the rest; Flash-Next has two slots (`extra = { parallel = 2 }`), so two requests each get ~3.5 tok/s.
+Prompt processing dominates: a 4K-token prompt takes ~6 minutes on Qwen4 and ~12 on OrcaSAQ. The router's prompt cache (`cache_ram`) makes follow-up turns cheap: only new tokens are processed, even when the client drops the model's reasoning from the history. A 23-token follow-up takes ~4 s on the CPU but ~20 s on the GPU, where ggml-vulkan runs batches of 9–32 tokens on its 32-wide matmul tile, which is slow on the Mali. Models serve one request at a time (`parallel = 1` in `[defaults]`) and queue the rest; Flash-Next has two slots (`extra = { parallel = 2 }`), so two requests each get ~3.5 tok/s.
 
 The CPU and the GPU share ~40 GB/s of memory bandwidth, so the GPU is only worth using for a second model. With a `-gpu` profile and a CPU model loaded side by side, both answer at once: the 27B on the GPU at ~2.1 tok/s and Flash-Next at ~3.5, against ~1.6 and ~1.4 with both on the CPU. Splitting one model between the two is slower than either alone (Flash-Next with experts on the CPU and the rest on the GPU: 5.3/2.7 tok/s).
 
@@ -175,7 +170,7 @@ What made the difference:
 
 ### Two models at once
 
-Real-world runs on the production router (llama.cpp 7182ef71, `models_max = 2`) with `qwen3.8-flash-next-uncensored:125b` (CPU) and `qwen3.8-uncensored-gpu:27b` (GPU) both loaded. The requests in each row start together. Each one asks for a 256-token answer with thinking off and has its own text, so nothing comes from the prompt cache. In the "only" rows the other model is loaded but idle. Each cell gives the speed and the elapsed time: prompt speed and the wait for the first token, then answer speed and the time until the answer is complete.
+These runs used the Qwen3.8-27B GPU profile, removed in 2026-12 with the other Qwen3.8-27B and GLM-5.3 profiles; no profile uses the GPU now, but the numbers still show what a second model costs. Real-world runs on the production router (llama.cpp 7182ef71, `models_max = 2`) with `qwen3.8-flash-next-uncensored:125b` (CPU) and `qwen3.8-uncensored-gpu:27b` (GPU) both loaded. The requests in each row start together. Each one asks for a 256-token answer with thinking off and has its own text, so nothing comes from the prompt cache. In the "only" rows the other model is loaded but idle. Each cell gives the speed and the elapsed time: prompt speed and the wait for the first token, then answer speed and the time until the answer is complete.
 
 Chat question (~40-token prompt):
 
