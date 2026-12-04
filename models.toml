@@ -88,47 +88,6 @@ cache_ram = 8192
 # default 512 ubatch (128-wide tile) and 1.9 or less for batches of 9-32
 # tokens (32-wide tile). Other sizes pad up to the next tile (96: 3.09).
 
-# ── Qwen 3.8 ────────────────────────────────────────────────────
-
-# Not unsloth: its UD-Q4_K_M mixes in ~5 GB of IQ4_XS. This file is plain
-# Q4_K/Q6_K, the same tensor mix as the uncensored Q4_K_M below.
-[models.qwen3_8-27b]
-repo = "lmstudio-community/Qwen3.8-27B-GGUF"
-file = "Qwen3.8-27B-Q4_K_M.gguf"
-dir = "qwen-3.8-27b-q4_k_m"
-
-[models.qwen3_8-27b.profiles.default]
-name = "qwen3.8:27b"
-ctx_size = 262144
-device = "none"
-gpu_layers = 0
-extra = { threads = 8, threads_batch = 12, reasoning_budget = 1024 }
-
-[models.qwen3_8-27b.profiles.gpu]
-name = "qwen3.8-gpu:27b"
-ctx_size = 262144
-gpu_layers = 999
-extra = { threads = 1, reasoning_budget = 1024, ubatch_size = 64 }
-
-# Gated repo: needs an HF token for the llm user (see README).
-[models.qwen3_8-27b-uncensored]
-repo = "orcarouter/Qwen3.8-27B-Uncensored-GGUF"
-file = "Qwen3.8-27B-Uncensored-Q4_K_M.gguf"
-dir = "qwen-3.8-27b-uncensored"
-
-[models.qwen3_8-27b-uncensored.profiles.default]
-name = "qwen3.8-uncensored:27b"
-ctx_size = 262144
-device = "none"
-gpu_layers = 0
-extra = { threads = 8, threads_batch = 12, reasoning_budget = 1024 }
-
-[models.qwen3_8-27b-uncensored.profiles.gpu]
-name = "qwen3.8-uncensored-gpu:27b"
-ctx_size = 262144
-gpu_layers = 999
-extra = { threads = 1, reasoning_budget = 1024, ubatch_size = 64 }
-
 # ── OrcaSAQ 2 ───────────────────────────────────────────────────
 
 # Single-file mixed-precision quant (IQ4_XS/Q5_K/Q6_K) of the same
@@ -146,6 +105,43 @@ ctx_size = 262144
 device = "none"
 gpu_layers = 0
 extra = { threads = 8, threads_batch = 12, reasoning_budget = 1024 }
+
+# ── Qwen 4 ──────────────────────────────────────────────────────
+
+# OpenUncensored's abliterated Qwen4-35B-A3B: a 35B MoE with 3B active
+# (256 routed experts, 8 used, plus 1 shared), 40 layers of which 10 keep
+# a KV cache (the rest are Gated DeltaNet), and a 13.4 GiB n-gram table
+# that llama.cpp reads a few rows per token. Needs llama.cpp with the
+# qwen4exp architecture (ggml-org/llama.cpp#33626). Plain Q4_K/Q6_K with
+# BF16 norms, 36 GB.
+#
+# Measured on the O6 at 262K context (prompt / generation tok/s, ~1.2K-
+# token prompt): CPU 11.3 / 6.9, the Mali alone 4.6 / 8.1 (7.2 / 7.6 with
+# a 512 ubatch), experts on the CPU and the rest on the Mali 3.2 / 1.0.
+# The CPU wins because prompt reading dominates here; it generates ~3x
+# faster than the 27Bs, since only 3B parameters run per token.
+#
+# no_repack: repacking copies ~19.4 GiB of weights out of the page cache
+# into RAM (43 GB resident, against ~21 GB) for no speed gain (11.1 / 6.8
+# without it). 12 generation threads halved generation (3.8 tok/s). The
+# full 1M context ran at the same speed but costs ~8.5 GiB more (q4_0 KV
+# and compute buffers), RAM Flash-Next needs for its experts, so this
+# matches gaming-rig's 262K.
+#
+# Thinking is chosen per request with reasoning_effort (off, low, high,
+# xhigh; anything else is a 400). The budget is sized like Flash-Next's,
+# ~5 minutes at ~7 tok/s.
+[models.qwen4-35b-unc]
+repo = "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"
+file = "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
+dir = "qwen4-35b-a3b-uncensored"
+
+[models.qwen4-35b-unc.profiles.default]
+name = "qwen4-35b-unc"
+ctx_size = 262144
+device = "none"
+gpu_layers = 0
+extra = { no_repack = true, threads = 8, threads_batch = 12, reasoning_budget = 2048 }
 
 # ── Voice assistant ─────────────────────────────────────────────
 #
@@ -217,24 +213,6 @@ ctx_size = 524288
 device = "none"
 gpu_layers = 0
 extra = { load_mode = "mmap", no_repack = true, threads = 8, ctx_checkpoints = 8, reasoning_budget = 2048, parallel = 2 }
-
-# orcarouter's own GLM-5.3-Flash-Uncensored GGUFs were converted with the
-# abandoned glm5next fork (ggml-org/llama.cpp#27754) and fail on mainline
-# with "unknown model architecture: 'glm5next'". This is an imatrix
-# re-quant of the same orcarouter weights with a mainline (glm5-next)
-# header. IQ3_XXS is its largest quant (134 GB).
-[models.glm-5_3-flash-uncensored]
-repo = "BoldingBuilds/orcarouter_GLM-5.3-Flash-Uncensored-GGUF"
-include = "IQ3_XXS/*"
-large = true
-dir = "glm-5.3-flash-uncensored"
-
-[models.glm-5_3-flash-uncensored.profiles.default]
-name = "glm-5.3-flash-uncensored:320b"
-ctx_size = 1048576
-device = "none"
-gpu_layers = 0
-extra = { load_mode = "mmap", no_repack = true, threads = 8, threads_batch = 12, ctx_checkpoints = 8, reasoning_budget = 512 }
 
 # ── Services ────────────────────────────────────────────────────
 #
