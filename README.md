@@ -164,15 +164,15 @@ The router loads models on demand and keeps up to `models_max` of them loaded (`
 
 ## Performance on the O6
 
-Measured through the router with llama.cpp f3363593f (Qwen4: 0570c9701, standalone) and Mali driver r53p0 (tokens/s; prompt measured on a ~1.2K-token prompt, generation at short context):
+Measured through the router with llama.cpp f3363593f (Qwen4: bd9a15f6a) and Mali driver r53p0 (tokens/s; prompt measured on a ~1.2K-token prompt, ~2.2K for Qwen4, generation at short context):
 
 | Profile | Runs on | Prompt | Generation |
 |---|---|---|---|
-| `qwen4-35b-unc` | CPU | ~11.3 | ~6.9 |
+| `qwen4-35b`, `qwen4-35b-unc`, `qwen4-35b-cyber` | CPU | ~16.4 | ~8.7 |
 | `orcasaq-2-cyber:27b` | CPU | ~5.4 | ~2.4–2.5 |
 | `qwen3.8-flash-next-uncensored:125b` | CPU | ~11 | ~4.7–5.9 |
 
-Prompt processing dominates: a 4K-token prompt takes ~6 minutes on Qwen4 and ~12 on OrcaSAQ. The router's prompt cache (`cache_ram`) makes follow-up turns cheap: only new tokens are processed, even when the client drops the model's reasoning from the history. A 23-token follow-up takes ~4 s on the CPU but ~20 s on the GPU, where ggml-vulkan runs batches of 9–32 tokens on its 32-wide matmul tile, which is slow on the Mali. Models serve one request at a time (`parallel = 1` in `[defaults]`) and queue the rest; Flash-Next has two slots (`extra = { parallel = 2 }`), so two requests each get ~3.5 tok/s.
+Prompt processing dominates: a 4K-token prompt takes ~4 minutes on Qwen4 and ~12 on OrcaSAQ. The router's prompt cache (`cache_ram`) makes follow-up turns cheap: only new tokens are processed, even when the client drops the model's reasoning from the history. A 23-token follow-up takes ~4 s on the CPU but ~20 s on the GPU, where ggml-vulkan runs batches of 9–32 tokens on its 32-wide matmul tile, which is slow on the Mali. Models serve one request at a time (`parallel = 1` in `[defaults]`) and queue the rest; Flash-Next has two slots (`extra = { parallel = 2 }`), so two requests each get ~3.5 tok/s.
 
 The CPU and the GPU share ~40 GB/s of memory bandwidth, so the GPU is only worth using for a second model. With a `-gpu` profile and a CPU model loaded side by side, both answer at once: the 27B on the GPU at ~2.1 tok/s and Flash-Next at ~3.5, against ~1.6 and ~1.4 with both on the CPU. Splitting one model between the two is slower than either alone (Flash-Next with experts on the CPU and the rest on the GPU: 5.3/2.7 tok/s).
 

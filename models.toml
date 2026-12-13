@@ -125,12 +125,17 @@ extra = { threads = 8, threads_batch = 12, reasoning_budget = 1024 }
 # in as each model's second shard, so the other two depend on qwen4-35b's
 # folder.
 #
-# Measured on the O6 with OpenUncensored's Q4_K_M (36 GB, replaced
-# 2026-12-13) at 262K context (prompt / generation tok/s, ~1.2K-token
-# prompt): CPU 11.3 / 6.9, the Mali alone 4.6 / 8.1 (7.2 / 7.6 with a 512
-# ubatch), experts on the CPU and the rest on the Mali 3.2 / 1.0. The CPU
-# wins because prompt reading dominates here, and the Mali's IQ kernels are
-# slow, so the GSQ-RCO files run on the CPU too.
+# Measured through the router on 2026-12-13 (prompt / generation tok/s,
+# ~2.2K-token prompt, thinking off): all three 16.1-16.5 / 8.6-8.7, with
+# ~17 GB resident. OpenUncensored's Q4_K_M, served here until then, did
+# 11.3 / 6.9 at ~21 GB: the GSQ-RCO file is 15.5 GB against 36 and
+# generation is memory-bound. On that Q4_K_M, the Mali alone did 4.6 / 8.1
+# (7.2 / 7.6 with a 512 ubatch) and experts on the CPU with the rest on the
+# Mali 3.2 / 1.0. Prompt reading dominates here and the Mali's IQ kernels
+# are slow, so these run on the CPU.
+#
+# Tool calls work on all three. Stock qwen4-35b only calls a tool with
+# thinking on: with reasoning_effort off it answers that it has no tools.
 #
 # no_repack: repacking copied ~19.4 GiB of the Q4_K_M's weights out of the
 # page cache into RAM (43 GB resident, against ~21 GB) for no speed gain;
