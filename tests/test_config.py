@@ -71,6 +71,17 @@ class TestConfigLoading(unittest.TestCase):
                 with self.subTest(profile=profile.name):
                     self.assertGreater(profile.ctx_size, 0)
 
+    def test_links_point_at_downloaded_files(self):
+        """A link's target must be a file that some model in models.toml downloads."""
+        import os.path
+        config = _load()
+        downloaded = {os.path.normpath(f"{m.local_dir}/{f}") for m in config.models for f in m.files}
+        for model in config.models:
+            for name, target in model.links.items():
+                with self.subTest(model=model.id, link=name):
+                    self.assertFalse(os.path.isabs(target), "link targets are relative to the model dir")
+                    self.assertIn(os.path.normpath(f"{model.local_dir}/{target}"), downloaded)
+
     def test_no_removed_llama_options(self):
         """llama.cpp removed these flags (#28334); the router rejects them."""
         removed = {"mmap", "no_mmap", "mlock", "no_mlock", "direct_io", "no_direct_io"}
@@ -103,6 +114,12 @@ class TestFirstGguf(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             model = self._model(tmp, file="a.gguf")
             self.assertEqual(model.first_gguf, f"{tmp}/a.gguf")
+
+    def test_file_list_loads_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            model = self._model(tmp, file=["x-00001-of-00002.gguf", "ngram/t.gguf"])
+            self.assertEqual(model.files, ["x-00001-of-00002.gguf", "ngram/t.gguf"])
+            self.assertEqual(model.first_gguf, f"{tmp}/x-00001-of-00002.gguf")
 
     def test_shard_directory_include(self):
         with tempfile.TemporaryDirectory() as tmp:

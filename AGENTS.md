@@ -33,6 +33,8 @@ Q4_K_M balances quality against memory pressure on the O6's 64GB unified RAM. Mo
 
 For models that exceed available RAM (large MoE models like Qwen3.8-Flash-Next 125B), set `large = true` in the TOML block. The installer doesn't enforce specific behavior for this flag yet, but it signals that the model relies on mmap paging from NVMe rather than fitting in memory. Run such profiles on the CPU with `device = "none"`, `gpu_layers = 0` and `extra = { load_mode = "mmap", no_repack = true, threads = 8, threads_batch = 12 }`: splitting experts (CPU) from the rest (GPU) is slower on the O6 than running everything on the 8 big cores, more generation threads pull in the slower A520 cores, and repacking copies weights out of the page cache into RAM (Flash-Next generated ~25% slower with it).
 
+A split GGUF whose shards come from different repos (the Qwen4 GSQ-RCO builds share ISTA-DASLab's n-gram table as shard 2) lists its files with `file = [...]` and joins them with `links`; see the README. Profiles can carry `aliases`, which the router also answers to; keep them matching gaming-rig's llama-swap aliases for the same model.
+
 Generation runs at 1-5 tok/s, so give thinking models a `reasoning_budget` sized for a few minutes of generation.
 
 Before adding a GGUF, check that its `general.architecture` matches the name mainline llama.cpp registers. Quants made with an unmerged fork can carry a different name (e.g. `glm5next` vs mainline `glm5-next`) and will fail to load.

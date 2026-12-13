@@ -50,20 +50,40 @@ curl -fsSL ... | sudo bash -s -- --prune
 The model manifest. Each model has a Hugging Face source and one or more router profiles:
 
 ```toml
-[models.qwen4-35b-unc]
-repo = "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"
-file = "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
-dir = "qwen4-35b-a3b-uncensored"
+[models.orcasaq-2-cyber-27b]
+repo = "orcarouter/OrcaSAQ-2-Cyber-27B-Uncensored-GGUF"
+file = "OrcaSAQ-2-27B-Uncensored.gguf"
+dir = "orcasaq-2-cyber-27b-uncensored"
 
-[models.qwen4-35b-unc.profiles.default]
-name = "qwen4-35b-unc"
+[models.orcasaq-2-cyber-27b.profiles.default]
+name = "orcasaq-2-cyber:27b"
 ctx_size = 262144
 device = "none"
 gpu_layers = 0
-extra = { no_repack = true, threads = 8, threads_batch = 12, reasoning_budget = 2048 }
+extra = { threads = 8, threads_batch = 12, reasoning_budget = 1024 }
 ```
 
 A model can have more than one profile, e.g. a second one with `gpu_layers = 999` and `extra = { threads = 1, ubatch_size = 64 }` to run the same file on the Mali beside a CPU model.
+
+A profile's `aliases` are extra names the router answers to (`aliases = ["qwen4-35b-a3b", "qwen4"]`), as on gaming-rig's llama-swap.
+
+`file` can also be a list: the first entry is the GGUF the router loads, and the rest download beside it. `links` creates symlinks in the model's folder, with targets relative to it, so a split GGUF can use a shard another model downloads. The Qwen4 builds share ISTA-DASLab's n-gram table as their second shard, downloaded once by `qwen4-35b`:
+
+```toml
+[models.qwen4-35b]
+repo = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+file = ["Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", "ngram/Qwen4-35B-A3B-ngram-BF16.gguf"]
+dir = "qwen4-35b-a3b-gsq-rco"
+links = { "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf" = "ngram/Qwen4-35B-A3B-ngram-BF16.gguf" }
+
+[models.qwen4-35b-unc]
+repo = "tanarchy/Qwen4-35B-A3B-Uncensored-GSQ-RCO-GGUF"
+file = "Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+dir = "qwen4-35b-a3b-uncensored-gsq-rco"
+links = { "Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf" = "../qwen4-35b-a3b-gsq-rco/ngram/Qwen4-35B-A3B-ngram-BF16.gguf" }
+```
+
+The links are made after every download and checked on each run; a link whose target is missing stops the installer. Removing `qwen4-35b` would break the other two.
 
 `extra` keys are passed to llama-server as `models.ini` options (underscores become hyphens), so `reasoning_budget = 1024` becomes `--reasoning-budget 1024`.
 
@@ -144,15 +164,15 @@ The router loads models on demand and keeps up to `models_max` of them loaded (`
 
 ## Performance on the O6
 
-Measured through the router with llama.cpp f3363593f (Qwen4: 0570c9701, standalone) and Mali driver r53p0 (tokens/s; prompt measured on a ~1.2K-token prompt, generation at short context):
+Measured through the router with llama.cpp f3363593f (Qwen4: bd9a15f6a) and Mali driver r53p0 (tokens/s; prompt measured on a ~1.2K-token prompt, ~2.2K for Qwen4, generation at short context):
 
 | Profile | Runs on | Prompt | Generation |
 |---|---|---|---|
-| `qwen4-35b-unc` | CPU | ~11.3 | ~6.9 |
+| `qwen4-35b`, `qwen4-35b-unc`, `qwen4-35b-cyber` | CPU | ~16.4 | ~8.7 |
 | `orcasaq-2-cyber:27b` | CPU | ~5.4 | ~2.4–2.5 |
 | `qwen3.8-flash-next-uncensored:125b` | CPU | ~11 | ~4.7–5.9 |
 
-Prompt processing dominates: a 4K-token prompt takes ~6 minutes on Qwen4 and ~12 on OrcaSAQ. The router's prompt cache (`cache_ram`) makes follow-up turns cheap: only new tokens are processed, even when the client drops the model's reasoning from the history. A 23-token follow-up takes ~4 s on the CPU but ~20 s on the GPU, where ggml-vulkan runs batches of 9–32 tokens on its 32-wide matmul tile, which is slow on the Mali. Models serve one request at a time (`parallel = 1` in `[defaults]`) and queue the rest; Flash-Next has two slots (`extra = { parallel = 2 }`), so two requests each get ~3.5 tok/s.
+Prompt processing dominates: a 4K-token prompt takes ~4 minutes on Qwen4 and ~12 on OrcaSAQ. The router's prompt cache (`cache_ram`) makes follow-up turns cheap: only new tokens are processed, even when the client drops the model's reasoning from the history. A 23-token follow-up takes ~4 s on the CPU but ~20 s on the GPU, where ggml-vulkan runs batches of 9–32 tokens on its 32-wide matmul tile, which is slow on the Mali. Models serve one request at a time (`parallel = 1` in `[defaults]`) and queue the rest; Flash-Next has two slots (`extra = { parallel = 2 }`), so two requests each get ~3.5 tok/s.
 
 The CPU and the GPU share ~40 GB/s of memory bandwidth, so the GPU is only worth using for a second model. With a `-gpu` profile and a CPU model loaded side by side, both answer at once: the 27B on the GPU at ~2.1 tok/s and Flash-Next at ~3.5, against ~1.6 and ~1.4 with both on the CPU. Splitting one model between the two is slower than either alone (Flash-Next with experts on the CPU and the rest on the GPU: 5.3/2.7 tok/s).
 
@@ -225,13 +245,13 @@ What this means in practice:
 python3 -m pytest tests/ -v
 
 # Offline only (fast, no network)
-python3 -m pytest tests/test_config.py tests/test_router_config.py tests/test_systemd.py tests/test_shaderc.py -v
+python3 -m pytest tests/test_config.py tests/test_models.py tests/test_router_config.py tests/test_systemd.py tests/test_shaderc.py -v
 
 # HF manifest validation only
 python3 -m pytest tests/test_huggingface.py -v
 ```
 
-The HF tests verify that every repo, file, and include pattern in `models.toml` actually exists on Hugging Face. Run these after editing the manifest to catch typos before deploying.
+The HF tests verify that every repo, file (each one, when `file` is a list), and include pattern in `models.toml` actually exists on Hugging Face. Run these after editing the manifest to catch typos before deploying.
 
 ## Architecture
 

@@ -37,7 +37,7 @@ def server_args(config, model, profile) -> list[str]:
     for key, val in profile.extra.items():
         opts[key.replace("_", "-")] = val
 
-    args = [f"--model {model.first_gguf}", f"--alias {profile.name}"]
+    args = [f"--model {model.first_gguf}", f"--alias {','.join([profile.name, *profile.aliases])}"]
     for key, val in opts.items():
         if val is True:
             args.append(f"--{key}")
