@@ -108,36 +108,85 @@ extra = { threads = 8, threads_batch = 12, reasoning_budget = 1024 }
 
 # ── Qwen 4 ──────────────────────────────────────────────────────
 
-# OpenUncensored's abliterated Qwen4-35B-A3B: a 35B MoE with 3B active
-# (256 routed experts, 8 used, plus 1 shared), 40 layers of which 10 keep
-# a KV cache (the rest are Gated DeltaNet), and a 13.4 GiB n-gram table
-# that llama.cpp reads a few rows per token. Needs llama.cpp with the
-# qwen4exp architecture (ggml-org/llama.cpp#33626). Plain Q4_K/Q6_K with
-# BF16 norms, 36 GB.
+# Qwen4-35B-A3B: a 35B MoE with 3B active (256 routed experts, 8 used,
+# plus 1 shared), 40 layers of which 10 keep a KV cache (the rest are
+# Gated DeltaNet), and a 20B n-gram embedding table that llama.cpp reads a
+# few rows per token. Needs llama.cpp with the qwen4exp architecture
+# (ggml-org/llama.cpp#33626).
 #
-# Measured on the O6 at 262K context (prompt / generation tok/s, ~1.2K-
-# token prompt): CPU 11.3 / 6.9, the Mali alone 4.6 / 8.1 (7.2 / 7.6 with
-# a 512 ubatch), experts on the CPU and the rest on the Mali 3.2 / 1.0.
-# The CPU wins because prompt reading dominates here; it generates ~3x
-# faster than the 27Bs, since only 3B parameters run per token.
+# The same three builds gaming-rig serves, under its llama-swap IDs and
+# aliases: ISTA-DASLab's GSQ-RCO IQ3_XXS (learned scalar quantization, with
+# each tensor's type picked under a size budget; 3.25 bits per weight,
+# 100.2% of BF16 on their benchmark average) and two refusal edits of that
+# file re-rounded onto ISTA's grid: tanarchy's uncensored build and
+# sergiogmn's Cyber build, for security work. Each repo ships the model as
+# shard 1 of 2; shard 2 is ISTA's n-gram table, shared by all three. It's
+# downloaded once, unquantized (BF16, 41 GB) like gaming-rig's, and linked
+# in as each model's second shard, so the other two depend on qwen4-35b's
+# folder.
 #
-# no_repack: repacking copies ~19.4 GiB of weights out of the page cache
-# into RAM (43 GB resident, against ~21 GB) for no speed gain (11.1 / 6.8
-# without it). 12 generation threads halved generation (3.8 tok/s). The
-# full 1M context ran at the same speed but costs ~8.5 GiB more (q4_0 KV
-# and compute buffers), RAM Flash-Next needs for its experts, so this
-# matches gaming-rig's 262K.
+# Measured on the O6 with OpenUncensored's Q4_K_M (36 GB, replaced
+# 2026-12-13) at 262K context (prompt / generation tok/s, ~1.2K-token
+# prompt): CPU 11.3 / 6.9, the Mali alone 4.6 / 8.1 (7.2 / 7.6 with a 512
+# ubatch), experts on the CPU and the rest on the Mali 3.2 / 1.0. The CPU
+# wins because prompt reading dominates here, and the Mali's IQ kernels are
+# slow, so the GSQ-RCO files run on the CPU too.
+#
+# no_repack: repacking copied ~19.4 GiB of the Q4_K_M's weights out of the
+# page cache into RAM (43 GB resident, against ~21 GB) for no speed gain;
+# llama.cpp doesn't repack IQ types anyway. 12 generation threads halved
+# generation (3.8 tok/s). The full 1M context ran at the same speed but
+# costs ~8.5 GiB more (q4_0 KV and compute buffers), RAM Flash-Next needs
+# for its experts, so this matches gaming-rig's 262K.
 #
 # Thinking is chosen per request with reasoning_effort (off, low, high,
 # xhigh; anything else is a 400). The budget is sized like Flash-Next's,
 # ~5 minutes at ~7 tok/s.
+[models.qwen4-35b]
+repo = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+file = ["Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", "ngram/Qwen4-35B-A3B-ngram-BF16.gguf"]
+dir = "qwen4-35b-a3b-gsq-rco"
+links = { "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf" = "ngram/Qwen4-35B-A3B-ngram-BF16.gguf" }
+
+[models.qwen4-35b.profiles.default]
+name = "qwen4-35b"
+aliases = ["qwen4-35b-a3b", "qwen4"]
+ctx_size = 262144
+device = "none"
+gpu_layers = 0
+extra = { no_repack = true, threads = 8, threads_batch = 12, reasoning_budget = 2048 }
+
+# tanarchy's: refusal directions projected out of 53 residual writers in
+# layers 8-34 (6/100 refusals on harmful_behaviors against ISTA's 76/100,
+# MMLU 80.70% against 81.14%), plus a Multilingual-Fix LoRA merged into
+# the output head.
 [models.qwen4-35b-unc]
-repo = "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"
-file = "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
-dir = "qwen4-35b-a3b-uncensored"
+repo = "tanarchy/Qwen4-35B-A3B-Uncensored-GSQ-RCO-GGUF"
+file = "Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+dir = "qwen4-35b-a3b-uncensored-gsq-rco"
+links = { "Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf" = "../qwen4-35b-a3b-gsq-rco/ngram/Qwen4-35B-A3B-ngram-BF16.gguf" }
 
 [models.qwen4-35b-unc.profiles.default]
 name = "qwen4-35b-unc"
+aliases = ["qwen4-35b-a3b-uncensored", "qwen4-unc"]
+ctx_size = 262144
+device = "none"
+gpu_layers = 0
+extra = { no_repack = true, threads = 8, threads_batch = 12, reasoning_budget = 2048 }
+
+# sergiogmn's Cyber: a rank-2 refusal projection in 84 tensors of layers
+# 8-36 (0/12 refusals on a small offensive-security test against ISTA's
+# 9/12, perplexity 7.69 against 7.47). Its repo's own shard 2 is ISTA's
+# Q8_0 table; the BF16 one is linked instead, as on gaming-rig.
+[models.qwen4-35b-cyber]
+repo = "sergiogmn/Qwen4-35B-A3B-Cyber-GGUF"
+file = "Qwen4-35B-A3B-Cyber-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+dir = "qwen4-35b-a3b-cyber-gsq-rco"
+links = { "Qwen4-35B-A3B-Cyber-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf" = "../qwen4-35b-a3b-gsq-rco/ngram/Qwen4-35B-A3B-ngram-BF16.gguf" }
+
+[models.qwen4-35b-cyber.profiles.default]
+name = "qwen4-35b-cyber"
+aliases = ["qwen4-35b-a3b-cyber", "qwen4-cyber"]
 ctx_size = 262144
 device = "none"
 gpu_layers = 0

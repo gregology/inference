@@ -24,6 +24,14 @@ context:
       `extra = { load_mode = "mmap", no_repack = true, threads = 8, threads_batch = 12 }`.
       Leave out threads_batch when the profile has more than one slot.
 
+      A split GGUF whose shards come from different repos lists its files
+      with `file = [...]` (the first is what the router loads) and joins
+      them with `links = { "<shard name>" = "<target relative to the model
+      dir>" }`. The Qwen4 GSQ-RCO builds link ISTA-DASLab's n-gram table,
+      downloaded once by `qwen4-35b`, as their second shard. Profile
+      `aliases` should match gaming-rig's llama-swap aliases for the same
+      model.
+
       GPU profiles on the Mali set `ubatch_size = 64` (ggml-vulkan's fastest
       matmul tile there) and `threads = 1` (more idle threads slow a CPU
       model running beside them); CPU profiles keep the default ubatch,

@@ -50,20 +50,40 @@ curl -fsSL ... | sudo bash -s -- --prune
 The model manifest. Each model has a Hugging Face source and one or more router profiles:
 
 ```toml
-[models.qwen4-35b-unc]
-repo = "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"
-file = "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
-dir = "qwen4-35b-a3b-uncensored"
+[models.orcasaq-2-cyber-27b]
+repo = "orcarouter/OrcaSAQ-2-Cyber-27B-Uncensored-GGUF"
+file = "OrcaSAQ-2-27B-Uncensored.gguf"
+dir = "orcasaq-2-cyber-27b-uncensored"
 
-[models.qwen4-35b-unc.profiles.default]
-name = "qwen4-35b-unc"
+[models.orcasaq-2-cyber-27b.profiles.default]
+name = "orcasaq-2-cyber:27b"
 ctx_size = 262144
 device = "none"
 gpu_layers = 0
-extra = { no_repack = true, threads = 8, threads_batch = 12, reasoning_budget = 2048 }
+extra = { threads = 8, threads_batch = 12, reasoning_budget = 1024 }
 ```
 
 A model can have more than one profile, e.g. a second one with `gpu_layers = 999` and `extra = { threads = 1, ubatch_size = 64 }` to run the same file on the Mali beside a CPU model.
+
+A profile's `aliases` are extra names the router answers to (`aliases = ["qwen4-35b-a3b", "qwen4"]`), as on gaming-rig's llama-swap.
+
+`file` can also be a list: the first entry is the GGUF the router loads, and the rest download beside it. `links` creates symlinks in the model's folder, with targets relative to it, so a split GGUF can use a shard another model downloads. The Qwen4 builds share ISTA-DASLab's n-gram table as their second shard, downloaded once by `qwen4-35b`:
+
+```toml
+[models.qwen4-35b]
+repo = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+file = ["Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf", "ngram/Qwen4-35B-A3B-ngram-BF16.gguf"]
+dir = "qwen4-35b-a3b-gsq-rco"
+links = { "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf" = "ngram/Qwen4-35B-A3B-ngram-BF16.gguf" }
+
+[models.qwen4-35b-unc]
+repo = "tanarchy/Qwen4-35B-A3B-Uncensored-GSQ-RCO-GGUF"
+file = "Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
+dir = "qwen4-35b-a3b-uncensored-gsq-rco"
+links = { "Qwen4-35B-A3B-Uncensored-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf" = "../qwen4-35b-a3b-gsq-rco/ngram/Qwen4-35B-A3B-ngram-BF16.gguf" }
+```
+
+The links are made after every download and checked on each run; a link whose target is missing stops the installer. Removing `qwen4-35b` would break the other two.
 
 `extra` keys are passed to llama-server as `models.ini` options (underscores become hyphens), so `reasoning_budget = 1024` becomes `--reasoning-budget 1024`.
 
@@ -225,13 +245,13 @@ What this means in practice:
 python3 -m pytest tests/ -v
 
 # Offline only (fast, no network)
-python3 -m pytest tests/test_config.py tests/test_router_config.py tests/test_systemd.py tests/test_shaderc.py -v
+python3 -m pytest tests/test_config.py tests/test_models.py tests/test_router_config.py tests/test_systemd.py tests/test_shaderc.py -v
 
 # HF manifest validation only
 python3 -m pytest tests/test_huggingface.py -v
 ```
 
-The HF tests verify that every repo, file, and include pattern in `models.toml` actually exists on Hugging Face. Run these after editing the manifest to catch typos before deploying.
+The HF tests verify that every repo, file (each one, when `file` is a list), and include pattern in `models.toml` actually exists on Hugging Face. Run these after editing the manifest to catch typos before deploying.
 
 ## Architecture
 
