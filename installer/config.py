@@ -26,6 +26,8 @@ class Profile:
     # A profile with a port runs in its own always-on llama-server on that
     # port instead of the router, so the router never unloads it.
     port: int | None = None
+    # More names the router answers to, besides `name`.
+    aliases: list[str] = field(default_factory=list)
 
     @property
     def resident(self) -> bool:
@@ -36,15 +38,28 @@ class Profile:
 class Model:
     id: str
     repo: str
-    file: str | None = None
+    # One file, or a list of files whose first entry is the GGUF the
+    # router loads (the rest download beside it, e.g. a second shard).
+    file: str | list[str] | None = None
     include: str | None = None
     large: bool = False
     dir: str | None = None
+    # Symlinks to create in the model dir: {link name: target}, with the
+    # target relative to the model dir. Lets a split GGUF use a shard
+    # that another model downloads (../other-dir/shard.gguf).
+    links: dict[str, str] = field(default_factory=dict)
     profiles: list[Profile] = field(default_factory=list)
 
     @property
     def local_dir(self) -> str:
         return f"/srv/llm/models/{self.dir or self.id}"
+
+    @property
+    def files(self) -> list[str]:
+        """The files named by `file`, as a list (empty for include models)."""
+        if not self.file:
+            return []
+        return [self.file] if isinstance(self.file, str) else list(self.file)
 
     @property
     def first_gguf(self) -> str:
@@ -53,8 +68,8 @@ class Model:
         For multi-file models, scans disk for the first shard (sorted).
         Falls back to a directory path if files aren't downloaded yet.
         """
-        if self.file:
-            return f"{self.local_dir}/{self.file}"
+        if self.files:
+            return f"{self.local_dir}/{self.files[0]}"
         # Multi-file: the include pattern is either a shard directory
         # (Q4_K_M/*) or root-level shards (Name-Q4_K_M-*.gguf). Glob it
         # relative to the model dir and take the first shard.
@@ -161,6 +176,7 @@ def load_config(args) -> Config:
                 device=profile_raw.get("device"),
                 extra=profile_raw.get("extra", {}),
                 port=profile_raw.get("port"),
+                aliases=profile_raw.get("aliases", []),
             ))
         models.append(Model(
             id=model_id,
@@ -169,6 +185,7 @@ def load_config(args) -> Config:
             include=model_raw.get("include"),
             large=model_raw.get("large", False),
             dir=model_raw.get("dir"),
+            links=model_raw.get("links", {}),
             profiles=profiles,
         ))
 

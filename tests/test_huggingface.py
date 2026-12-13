@@ -56,17 +56,16 @@ class TestHuggingFaceManifest(unittest.TestCase):
                     self.fail(f"{model.repo}: HTTP {e.code}")
 
     def test_single_files_exist(self):
-        """For models with file=, that exact file must exist in the repo."""
+        """For models with file=, every file it lists must exist in the repo."""
         for model in self.config.models:
-            if not model.file:
-                continue
-            with self.subTest(model=model.id, file=model.file):
-                files = self._files_for(model.repo)
-                self.assertIn(
-                    model.file, files,
-                    f"{model.id}: '{model.file}' not found in {model.repo}. "
-                    f"Available: {[f for f in files if f.endswith('.gguf')]}",
-                )
+            for name in model.files:
+                with self.subTest(model=model.id, file=name):
+                    files = self._files_for(model.repo)
+                    self.assertIn(
+                        name, files,
+                        f"{model.id}: '{name}' not found in {model.repo}. "
+                        f"Available: {[f for f in files if f.endswith('.gguf')]}",
+                    )
 
     def test_include_patterns_match(self):
         """For models with include=, the pattern must match at least one file."""

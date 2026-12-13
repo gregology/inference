@@ -88,7 +88,15 @@ class TestRouterConfig(unittest.TestCase):
                 if profile.resident:
                     continue
                 with self.subTest(profile=profile.name):
-                    self.assertEqual(parser.get(profile.name, "alias"), profile.name)
+                    aliases = parser.get(profile.name, "alias").split(",")
+                    self.assertEqual(aliases, [profile.name, *profile.aliases])
+
+    def test_aliases_are_unique(self):
+        """The router refuses to start when a name or alias is used twice."""
+        config = _load()
+        names = [n for m in config.models for p in m.profiles if not p.resident
+                 for n in [p.name, *p.aliases]]
+        self.assertEqual(len(names), len(set(names)), f"Duplicate names or aliases: {names}")
 
     def test_resident_profiles_not_routed(self):
         """A resident profile runs in its own server; the router must not load a second copy."""

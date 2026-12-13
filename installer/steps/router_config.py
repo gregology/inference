@@ -49,8 +49,9 @@ def render_ini(config) -> str:
             lines.append(f"model = {model.first_gguf}")
             # llama.cpp upper-cases the tag after ':' in preset section names
             # (qwen3.8:27b is served as qwen3.8:27B) but matches request
-            # names exactly, so alias the name as written in models.toml.
-            lines.append(f"alias = {profile.name}")
+            # names exactly, so alias the name as written in models.toml,
+            # then any extra aliases (comma-separated).
+            lines.append(f"alias = {','.join([profile.name, *profile.aliases])}")
 
             if profile.ctx_size != d.ctx_size:
                 lines.append(f"ctx-size = {profile.ctx_size}")
